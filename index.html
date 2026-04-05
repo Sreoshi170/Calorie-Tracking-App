@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calorie Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+        .gradient-bg {
+            background: linear-gradient(135deg, #a7f3d0, #60a5fa);
+            min-height: 100vh;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(16px);
+            border-radius: 24px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.12);
+        }
+        .card-hover {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .card-hover:hover {
+            transform: translateY(-10px) scale(1.03);
+            box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+        }
+        .circular-progress {
+            position: relative;
+            width: 78px;
+            height: 78px;
+        }
+        .circle-bg { fill: none; stroke: #e5e7eb; stroke-width: 6; }
+        .circle-progress { fill: none; stroke-width: 6; stroke-linecap: round; transition: stroke-dasharray 0.8s ease; }
+        .circle-text {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 0.8rem;
+            font-weight: 700;
+            text-align: center;
+            line-height: 1.1;
+        }
+        .fade-in-up {
+            animation: fadeInUp 0.6s ease forwards;
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="gradient-bg flex items-center justify-center p-4">
+    <div class="container max-w-5xl w-full p-8 md:p-12">
+        <h1 class="text-5xl font-bold text-center text-gray-800 mb-10 tracking-tight">
+            Calorie Tracker
+        </h1>
+
+        <!-- Error Message -->
+        <div id="errorMessage" class="hidden bg-red-100 border border-red-400 text-red-700 px-6 py-4 rounded-2xl mb-8 text-center"></div>
+
+        <!-- Upload Section -->
+        <div class="flex flex-col items-center mb-10">
+            <div class="flex flex-wrap gap-4 justify-center">
+                <label class="cursor-pointer bg-gradient-to-r from-blue-500 to-indigo-600 text-white px-8 py-4 rounded-2xl font-semibold shadow-lg hover:from-blue-600 hover:to-indigo-700 flex items-center gap-3">
+                    <i class="fa-solid fa-upload"></i>
+                    Upload Photo
+                    <input type="file" id="photoUpload" accept="image/jpeg,image/png" class="hidden">
+                </label>
+                <button id="takePhoto" 
+                        class="bg-gradient-to-r from-emerald-500 to-teal-600 text-white px-8 py-4 rounded-2xl font-semibold shadow-lg hover:from-emerald-600 hover:to-teal-700 flex items-center gap-3">
+                    <i class="fa-solid fa-camera"></i>
+                    Take Photo
+                </button>
+            </div>
+
+            <div id="previewContainer" class="hidden mt-8">
+                <img id="photoPreview" class="max-w-sm md:max-w-md rounded-3xl shadow-xl" alt="Food Preview">
+            </div>
+        </div>
+
+        <!-- Loading -->
+        <div id="loading" class="hidden text-center mb-10">
+            <div class="relative inline-block w-24 h-24">
+                <svg class="circular-progress" viewBox="0 0 50 50">
+                    <circle class="circle-bg" cx="25" cy="25" r="20"></circle>
+                    <circle id="progressCircle" class="circle-progress" cx="25" cy="25" r="20"
+                            stroke="url(#progress-gradient)" stroke-dasharray="0 125.6"></circle>
+                </svg>
+                <div class="circle-text font-semibold text-gray-700" id="progressText">0%</div>
+            </div>
+            <p id="loadingText" class="text-gray-600 mt-4 text-lg font-medium">Analyzing your food...</p>
+        </div>
+
+        <!-- Results -->
+        <div id="results" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <!-- Gradients -->
+    <svg width="0" height="0" style="position: absolute;">
+        <defs>
+            <linearGradient id="progress-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#60a5fa"/>
+                <stop offset="100%" stop-color="#a7f3d0"/>
+            </linearGradient>
+            <linearGradient id="calories-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#3b82f6"/>
+                <stop offset="100%" stop-color="#1e40af"/>
+            </linearGradient>
+            <linearGradient id="carbs-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#10b981"/>
+                <stop offset="100%" stop-color="#047857"/>
+            </linearGradient>
+            <linearGradient id="protein-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#ef4444"/>
+                <stop offset="100%" stop-color="#b91c1c"/>
+            </linearGradient>
+            <linearGradient id="fats-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#f59e0b"/>
+                <stop offset="100%" stop-color="#b45309"/>
+            </linearGradient>
+        </defs>
+    </svg>
+
+    <script type="module">
+        // Import config (keys from config.js)
+        import CONFIG from 'config.js';
+
+        const GROQ_API_KEY = CONFIG.GROQ_API_KEY;
+        const IMGBB_API_KEY = CONFIG.IMGBB_API_KEY;
+
+        const dummyData = [
+            { item_name: "Avocado Toast", total_calories: 420, total_carbs: 45, total_protein: 14, total_fats: 22 },
+            { item_name: "Greek Yogurt Bowl", total_calories: 280, total_carbs: 25, total_protein: 22, total_fats: 8 }
+        ];
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.classList.remove('hidden');
+            setTimeout(() => errorDiv.classList.add('hidden'), 6000);
+        }
+
+        function updateProgress(percent, text) {
+            const circle = document.getElementById('progressCircle');
+            const progressText = document.getElementById('progressText');
+            const loadingText = document.getElementById('loadingText');
+            
+            const circumference = 125.6;
+            const offset = circumference * (1 - percent / 100);
+            circle.style.strokeDasharray = `${circumference - offset} ${circumference}`;
+            progressText.textContent = `${Math.round(percent)}%`;
+            loadingText.textContent = text;
+        }
+
+        async function uploadToImgBB(file) {
+            const formData = new FormData();
+            formData.append('image', file);
+
+            const res = await fetch(`https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`, {
+                method: 'POST',
+                body: formData
+            });
+
+            const data = await res.json();
+            if (!data.success) throw new Error(data.error?.message || "Image upload failed");
+            return data.data.url;
+        }
+
+        async function fetchCalorieData(imageUrl) {
+            const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${GROQ_API_KEY}`
+                },
+                body: JSON.stringify({
+                    model: "meta-llama/llama-4-scout-17b-16e-instruct",
+                    messages: [
+                        {
+                            role: "user",
+                            content: [
+                                { 
+                                    type: "text", 
+                                    text: "Analyze the food in this image and return ONLY a valid JSON array in this exact format:\n[{\"item_name\": \"name\", \"total_calories\": number, \"total_carbs\": number, \"total_protein\": number, \"total_fats\": number}, ...]" 
+                                },
+                                { type: "image_url", image_url: { url: imageUrl } }
+                            ]
+                        }
+                    ],
+                    temperature: 0.3,
+                    max_tokens: 1024
+                })
+            });
+
+            if (!response.ok) throw new Error(`Groq API Error: ${response.status}`);
+
+            const result = await response.json();
+            const content = result.choices[0].message.content;
+
+            const jsonMatch = content.match(/\[[\s\S]*\]/);
+            if (!jsonMatch) throw new Error("Could not parse food data from AI");
+
+            return JSON.parse(jsonMatch[0]);
+        }
+
+        function showPreview(fileOrBlob) {
+            const previewContainer = document.getElementById('previewContainer');
+            const previewImg = document.getElementById('photoPreview');
+            previewImg.src = URL.createObjectURL(fileOrBlob);
+            previewContainer.classList.remove('hidden');
+        }
+
+        async function processImage(file) {
+            const loading = document.getElementById('loading');
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            loading.classList.remove('hidden');
+
+            let progress = 10;
+            const progressInterval = setInterval(() => {
+                progress = Math.min(progress + 8, 85);
+                updateProgress(progress, progress < 50 ? "Uploading image..." : "Analyzing with AI...");
+            }, 180);
+
+            try {
+                const imageUrl = await uploadToImgBB(file);
+                updateProgress(90, "Analyzing food...");
+
+                const data = await fetchCalorieData(imageUrl);
+
+                clearInterval(progressInterval);
+                updateProgress(100, "Complete!");
+
+                setTimeout(() => {
+                    loading.classList.add('hidden');
+                    displayResults(data);
+                }, 600);
+
+            } catch (err) {
+                console.error(err);
+                clearInterval(progressInterval);
+                loading.classList.add('hidden');
+                showError("Analysis failed. Showing example data instead.");
+                displayResults(dummyData, true);
+            }
+        }
+
+        function displayResults(data, isFallback = false) {
+            const resultsDiv = document.getElementById('results');
+            if (isFallback) {
+                const note = document.createElement('div');
+                note.className = "col-span-full bg-amber-100 text-amber-800 p-4 rounded-2xl text-center mb-4";
+                note.textContent = "Using demo data (real analysis unavailable right now)";
+                resultsDiv.appendChild(note);
+            }
+
+            data.forEach((item, i) => {
+                const card = document.createElement('div');
+                card.className = `card-hover bg-white p-7 rounded-3xl border border-gray-100`;
+                card.style.animationDelay = `${i * 120}ms`;
+
+                card.innerHTML = `
+                    <h3 class="text-2xl font-semibold text-gray-800 mb-6">${item.item_name}</h3>
+                    <div class="grid grid-cols-2 gap-6">
+                        <div class="circular-progress">
+                            <svg viewBox="0 0 50 50">
+                                <circle class="circle-bg" cx="25" cy="25" r="20"></circle>
+                                <circle class="circle-progress" cx="25" cy="25" r="20" 
+                                        stroke="url(#calories-gradient)" 
+                                        stroke-dasharray="${Math.min(125.6, 125.6 * (item.total_calories / 800))} 125.6"></circle>
+                            </svg>
+                            <div class="circle-text">${item.total_calories}<br><span class="text-xs font-normal">kcal</span></div>
+                        </div>
+
+                        <div class="circular-progress">
+                            <svg viewBox="0 0 50 50">
+                                <circle class="circle-bg" cx="25" cy="25" r="20"></circle>
+                                <circle class="circle-progress" cx="25" cy="25" r="20" 
+                                        stroke="url(#carbs-gradient)" 
+                                        stroke-dasharray="${125.6 * Math.min(1, item.total_carbs / 100)} 125.6"></circle>
+                            </svg>
+                            <div class="circle-text">${item.total_carbs}g<br><span class="text-xs font-normal">Carbs</span></div>
+                        </div>
+
+                        <div class="circular-progress">
+                            <svg viewBox="0 0 50 50">
+                                <circle class="circle-bg" cx="25" cy="25" r="20"></circle>
+                                <circle class="circle-progress" cx="25" cy="25" r="20" 
+                                        stroke="url(#protein-gradient)" 
+                                        stroke-dasharray="${125.6 * Math.min(1, item.total_protein / 60)} 125.6"></circle>
+                            </svg>
+                            <div class="circle-text">${item.total_protein}g<br><span class="text-xs font-normal">Protein</span></div>
+                        </div>
+
+                        <div class="circular-progress">
+                            <svg viewBox="0 0 50 50">
+                                <circle class="circle-bg" cx="25" cy="25" r="20"></circle>
+                                <circle class="circle-progress" cx="25" cy="25" r="20" 
+                                        stroke="url(#fats-gradient)" 
+                                        stroke-dasharray="${125.6 * Math.min(1, item.total_fats / 50)} 125.6"></circle>
+                            </svg>
+                            <div class="circle-text">${item.total_fats}g<br><span class="text-xs font-normal">Fat</span></div>
+                        </div>
+                    </div>
+                `;
+                resultsDiv.appendChild(card);
+            });
+        }
+
+        // Event Listeners
+        document.getElementById('photoUpload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                showPreview(file);
+                processImage(file);
+            }
+        });
+
+        document.getElementById('takePhoto').addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                const video = document.createElement('video');
+                video.srcObject = stream;
+                await video.play();
+
+                const canvas = document.createElement('canvas');
+                canvas.width = 640;
+                canvas.height = 480;
+                canvas.getContext('2d').drawImage(video, 0, 0, 640, 480);
+
+                stream.getTracks().forEach(t => t.stop());
+
+                canvas.toBlob(blob => {
+                    showPreview(blob);
+                    processImage(blob);
+                }, 'image/jpeg', 0.92);
+            } catch (err) {
+                showError("Camera access denied or not available. Please upload a photo instead.");
+            }
+        });
+    </script>
+</body>
+</html>
